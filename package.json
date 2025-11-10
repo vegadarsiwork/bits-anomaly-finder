@@ -1,0 +1,43 @@
+{
+  "name": "bits-anomaly-analyser",
+  "version": "1.0.0",
+  "description": "Autonomous BTC/INR anomaly detection agent with multi-rule fusion, severity categorization, and natural language explanations",
+  "main": "src/main.js",
+  "type": "module",
+  "scripts": {
+    "dev": "nodemon src/main.js",
+    "start": "node src/main.js",
+    "test": "jest"
+  },
+  "keywords": [
+    "anomaly-detection",
+    "bitcoin",
+    "cryptocurrency",
+    "time-series",
+    "z-score",
+    "agentic-ai",
+    "real-time-monitoring",
+    "express",
+    "nodejs"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/YOUR_USERNAME/bits-anomaly-analyser.git"
+  },
+  "bugs": {
+    "url": "https://github.com/YOUR_USERNAME/bits-anomaly-analyser/issues"
+  },
+  "homepage": "https://github.com/YOUR_USERNAME/bits-anomaly-analyser#readme",
+  "author": "Your Name <your-email@example.com>",
+  "license": "MIT",
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.3.1",
+    "express": "^4.18.2",
+    "node-fetch": "^3.3.2"
+  },
+  "devDependencies": {
+    "jest": "^29.7.0",
+    "nodemon": "^3.0.1"
+  }
+}

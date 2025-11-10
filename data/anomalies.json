@@ -1,0 +1,26 @@
+[
+  {
+    "t": "2025-11-09T22:37:50.798Z",
+    "price": 10275523.456000002,
+    "z": 10,
+    "rule": "synthetic",
+    "mean": 9341384.96,
+    "std": 93413.84960000002,
+    "severity": {
+      "level": "emergency",
+      "emoji": "⚫",
+      "color": "#9c27b0",
+      "label": "EMERGENCY"
+    },
+    "signals": {
+      "z_score": 10,
+      "z_triggered": true,
+      "volatility_ratio": 1.2,
+      "volatility_triggered": false,
+      "velocity": 10,
+      "velocity_triggered": true
+    },
+    "confidence": 70,
+    "explanation": "⚫ Test EMERGENCY: BTC/INR spiked 10.0% to ₹1,02,75,523.456. This is a synthetic test injection. Baseline was ₹93,41,385. Use this to verify detection and alerting systems are working correctly."
+  }
+]

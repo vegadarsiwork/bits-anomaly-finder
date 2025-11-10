@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>BTC Anomaly Monitor (Local)</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root { --bg: #0b0f14; --panel:#121820; --ink:#e6eef8; --muted:#9bb0c6; --accent:#67e8f9; --danger:#ff6b6b; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial; background: var(--bg); color: var(--ink); }
+    header { display:flex; align-items:center; justify-content:space-between; padding:16px 20px; background:linear-gradient(180deg,#0c1220, #0b0f14); position:sticky; top:0; z-index:10; border-bottom:1px solid #1f2a36; }
+    h1 { font-size: 18px; margin:0; letter-spacing: 0.3px; }
+    main { display:grid; grid-template-columns: 1.1fr 0.9fr; gap:16px; padding:16px; }
+    .card { background: var(--panel); border:1px solid #1f2a36; border-radius: 14px; padding: 14px; box-shadow: 0 6px 20px rgba(0,0,0,.3); }
+    .row { display:grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .controls { display:flex; gap:8px; align-items:center; }
+    input, select, button { background:#0e1522; color:var(--ink); border:1px solid #243241; border-radius:10px; padding:8px 10px; }
+    button { cursor:pointer; }
+    .pill { font-size:12px; padding:4px 8px; border-radius:999px; border:1px solid #243241; color:var(--muted); }
+    .kbd { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; font-size:12px; background:#0c1320; padding:2px 6px; border-radius:6px; border:1px solid #223047; color:#bcd2eb; }
+    ul { margin:0; padding-left:18px; }
+    .table { width:100%; border-collapse: collapse; }
+    .table th, .table td { border-bottom:1px solid #1e2a37; padding:8px 6px; text-align:left; font-size: 13px; }
+    .muted { color: var(--muted); }
+    .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--danger); margin-right:6px; }
+    .severity-badge { display:inline-block; padding:2px 8px; border-radius:12px; font-size:11px; font-weight:600; }
+    .explanation-row { display:none; background:#1a2332; }
+    .explanation-row.show { display:table-row; }
+    .explanation-cell { padding:12px; font-size:12px; line-height:1.5; color:#a8b9cc; border-bottom:2px solid #2a3a4f !important; }
+    .expand-btn { cursor:pointer; background:transparent; border:none; color:#64b5f6; font-size:16px; padding:0; }
+    .expand-btn:hover { color:#90caf9; }
+    footer { padding:12px 16px; color:var(--muted); font-size:12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>₿ BTC/INR Anomaly Monitor — Local</h1>
+    <div class="controls">
+      <label class="pill">API <span class="kbd" id="apiBaseLabel"></span></label>
+      <input id="apiBase" placeholder="http://localhost:3000" size="28" />
+      <button id="saveBase">Use API</button>
+      <button id="refresh">Refresh</button>
+      <button id="exportCSV">📥 Export CSV</button>
+      <span class="pill" id="status">Idle</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="card">
+      <h3 style="margin:4px 0 10px">Price & Anomalies</h3>
+      <canvas id="priceChart" height="140"></canvas>
+      <div class="row" style="margin-top:12px">
+        <div class="card">
+          <h4 style="margin:0 0 8px">Z-Score</h4>
+          <canvas id="zChart" height="120"></canvas>
+        </div>
+        <div class="card">
+          <h4 style="margin:0 0 8px">Window Stats</h4>
+          <table class="table" id="statsTable">
+            <thead>
+              <tr><th>Window</th><th>Mean</th><th>Std</th><th>Threshold</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <aside class="card">
+      <h3 style="margin:4px 0 10px">Detections</h3>
+      <div id="lastUpdate" class="muted" style="margin-bottom:8px"></div>
+      <div id="summary" class="muted" style="margin-bottom:12px"></div>
+      
+      <!-- System Metrics -->
+      <div class="card" style="margin-bottom:12px; padding:12px; background:#1a2332; border:1px solid #2a3a4f">
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; font-size:0.85em; color:#e1e8ed">
+          <div><strong style="color:#64b5f6">Uptime:</strong> <span id="uptime">-</span></div>
+          <div><strong style="color:#64b5f6">Latency:</strong> <span id="latency">-</span>ms</div>
+          <div><strong style="color:#64b5f6">Polls:</strong> <span id="polls">-</span></div>
+          <div><strong style="color:#64b5f6">Errors:</strong> <span id="errors" style="color:#ff6b6b">-</span></div>
+        </div>
+      </div>
+      
+      <table class="table" id="anomTable">
+        <thead>
+          <tr><th></th><th>Time</th><th>Price (INR)</th><th>Z</th><th>Severity</th><th></th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+
+      <div class="card" style="margin-top:12px">
+        <h4 style="margin:0 0 8px">How detection works (your backend)</h4>
+        <ul class="muted">
+          <li><strong>Rolling Z-score:</strong> compute mean/σ over last <span class="kbd">W</span> points. Flag if |z| ≥ <span class="kbd">K</span>.</li>
+          <li><strong>MAD fallback:</strong> if σ≈0, use median absolute deviation. Flag if |x−median|/MAD ≥ <span class="kbd">Kmad</span>.</li>
+          <li><strong>Persistence:</strong> require ≥ <span class="kbd">P</span> consecutive flags to confirm.</li>
+          <li><strong>Cool-down:</strong> suppress duplicates for <span class="kbd">C</span> minutes after a trigger.</li>
+        </ul>
+        <p class="muted">Tune via your API (e.g. <span class="kbd">/config</span>): W, K, Kmad, P, C.</p>
+      </div>
+
+      <div class="card" style="margin-top:12px">
+        <h4 style="margin:0 0 8px">Quick test</h4>
+        <p class="muted">Create a synthetic spike: <span class="kbd">POST /test/spike?pct=8</span> or <span class="kbd">/test/drop?pct=10</span>. Then hit <em>Refresh</em>.</p>
+      </div>
+    </aside>
+  </main>
+
+  <footer>
+    Backend endpoints:
+    <span class="kbd">POST /ingest</span> — fetch, store, and analyze latest tick<br>
+    <span class="kbd">GET /metrics?limit=500</span> — latest ticks<br>
+    <span class="kbd">GET /anomalies?limit=50</span> — latest anomalies<br>
+    <span class="kbd">GET /status</span> — uptime, last tick/anomaly<br>
+    <span class="kbd">GET /</span> — API status
+  </footer>
+
+  <script>
+    const $ = (sel) => document.querySelector(sel);
+    const apiBaseInput = $('#apiBase');
+    const apiBaseLabel = $('#apiBaseLabel');
+    const statusEl = $('#status');
+
+  function getBase(){ return localStorage.getItem('apiBase') || 'http://localhost:3000'; }
+    function setBase(v){ localStorage.setItem('apiBase', v); apiBaseInput.value = v; apiBaseLabel.textContent = v; }
+
+    setBase(getBase());
+
+    $('#saveBase').onclick = () => setBase(apiBaseInput.value.trim());
+    $('#refresh').onclick = () => loadAll();
+    $('#exportCSV').onclick = () => exportData();
+
+    let priceChart, zChart;
+    let lastFetchedData = { series: [], anomalies: [] }; // Store for export
+
+    function exportData() {
+      if (!lastFetchedData.series.length) {
+        alert('No data to export. Please refresh first.');
+        return;
+      }
+      
+      // Create CSV content
+      let csv = 'Timestamp,Price,Mean,Std,Z-Score,Is Anomaly,Rule\n';
+      lastFetchedData.series.forEach(p => {
+        csv += `${p.t},${p.price || 0},${p.mean || 0},${p.std || 0},${p.z || 0},${p.is_anomaly || false},${p.rule || ''}\n`;
+      });
+      
+      // Download CSV
+      const blob = new Blob([csv], { type: 'text/csv' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `btc-inr-anomalies-${new Date().toISOString().split('T')[0]}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function buildPriceChart(labels, price, mean, anomalies){
+      if(priceChart) priceChart.destroy();
+      const ctx = document.getElementById('priceChart');
+      
+      // Format labels to show time only
+      const timeLabels = labels.map(d => d.toLocaleTimeString());
+      
+      priceChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: timeLabels,
+          datasets: [
+            { label: 'Price (INR)', data: price, borderWidth: 2, pointRadius: 0, tension: 0.2 },
+            { label: 'Rolling Mean', data: mean, borderWidth: 1, borderDash: [6,4], pointRadius: 0, tension: 0.2 },
+            { type:'scatter', label:'Anomaly', data: anomalies, pointRadius: 4 }
+          ]
+        },
+        options: {
+          responsive:true,
+          scales: {
+            x: {
+              ticks: {
+                maxTicksLimit: 10,
+                autoSkip: true
+              }
+            },
+            y: { beginAtZero:false }
+          },
+          plugins: { legend: { display:true }, tooltip: { enabled:true } }
+        }
+      });
+    }
+
+    function buildZChart(labels, z){
+      if(zChart) zChart.destroy();
+      const ctx = document.getElementById('zChart');
+      zChart = new Chart(ctx, {
+        type: 'line',
+        data: { labels, datasets: [ { label:'Z-Score', data:z, borderWidth:2, pointRadius:0, tension:0.2 } ] },
+        options: { responsive:true, scales:{ x:{ ticks:{ callback:v=>'' } }, y:{ beginAtZero:false } } }
+      });
+    }
+
+    async function api(path){
+      const base = getBase();
+      const res = await fetch(base + path);
+      if(!res.ok) throw new Error(res.status + ' ' + res.statusText);
+      return await res.json();
+    }
+
+    function fmtTime(ts) { 
+      if (!ts) return 'N/A';
+      const d = new Date(ts); 
+      return isNaN(d.getTime()) ? 'Invalid Date' : d.toLocaleString(); 
+    }
+    function fmt(n){ return Number(n).toLocaleString(undefined,{maximumFractionDigits:2}); }
+
+    async function loadAll(){
+      const base = getBase();
+      statusEl.textContent = 'Loading…';
+      try {
+        const [series, anoms, stats] = await Promise.all([
+          api('/timeseries?limit=500'),
+          api('/anomalies?limit=50'),
+          api('/stats')
+        ]);
+
+        // Store for export
+        lastFetchedData = { series, anomalies: anoms };
+
+  const labels = series.map(p=>new Date(p.t));
+  const price = series.map(p=>p.price);
+  const mean = series.map(p=>p.mean ?? null);
+  const z = series.map(p=>p.z ?? null);
+  const anomalies = series.map((p,i)=> p.is_anomaly ? {x:i, y:p.price} : null).filter(Boolean);
+
+        buildPriceChart(labels, price, mean, anomalies);
+        buildZChart(labels, z);
+
+        // stats table
+        const tb = document.querySelector('#statsTable tbody');
+        tb.innerHTML = '';
+        const rows = [
+          ['W (window)', stats.window],
+          ['Mean', fmt(stats.mean)],
+          ['Std', fmt(stats.std)],
+          ['K (z-threshold)', stats.k],
+          ['P (persistence)', stats.persistence],
+          ['Cooldown (min)', stats.cooldown_min]
+        ];
+        rows.forEach(([k,v])=>{
+          const tr = document.createElement('tr');
+          tr.innerHTML = `<td>${k}</td><td colspan="3">${v}</td>`;
+          tb.appendChild(tr);
+        });
+
+        // anomalies table
+        const atb = document.querySelector('#anomTable tbody');
+        atb.innerHTML='';
+        console.log('Anomalies received:', anoms); // Debug log
+        anoms.forEach((a, idx)=>{
+          // Main row
+          const tr = document.createElement('tr');
+          tr.style.cursor = 'pointer';
+          
+          // Handle both old format (timestamp) and new format (t)
+          const timestamp = a.t || a.timestamp;
+          const price = a.price || (a.tick && a.tick.price) || 0;
+          const z = a.z !== undefined ? a.z : 'N/A';
+          const rule = a.rule || a.type || 'unknown';
+          const explanation = a.explanation || 'No explanation available.';
+          const severity = a.severity || { emoji: '🔵', label: 'INFO', color: '#2196f3' };
+          
+          if (idx === 0) {
+            console.log('First anomaly:', a);
+            console.log('Extracted - timestamp:', timestamp, 'price:', price, 'z:', z, 'severity:', severity);
+          }
+          
+          const zDisplay = z === 'N/A' ? 'N/A' : fmt(z);
+          const expandIcon = explanation ? '▶' : '';
+          const severityBadge = `<span class="severity-badge" style="background:${severity.color}22; color:${severity.color}; border:1px solid ${severity.color}">${severity.emoji} ${severity.label}</span>`;
+          
+          tr.innerHTML = `
+            <td><span class="dot" style="background:${severity.color}"></span></td>
+            <td>${fmtTime(timestamp)}</td>
+            <td>₹${fmt(price)}</td>
+            <td>${zDisplay}</td>
+            <td>${severityBadge}</td>
+            <td><button class="expand-btn" data-idx="${idx}">${expandIcon}</button></td>
+          `;
+          atb.appendChild(tr);
+          
+          // Explanation row (hidden by default)
+          if (explanation && explanation !== 'No explanation available.') {
+            const explRow = document.createElement('tr');
+            explRow.className = 'explanation-row';
+            explRow.id = `explain-${idx}`;
+            
+            // Build signal breakdown if available
+            let signalHTML = '';
+            if (a.signals && a.confidence !== undefined) {
+              signalHTML = `
+                <div style="margin-top:12px; padding-top:12px; border-top:1px solid #2a3a4f">
+                  <strong>Signal Breakdown (Confidence: ${a.confidence}%):</strong>
+                  <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; margin-top:8px">
+                    <div style="padding:6px; background:#0c1320; border-radius:4px; border-left:3px solid ${a.signals.z_triggered ? '#4caf50' : '#666'}">
+                      ${a.signals.z_triggered ? '✓' : '✗'} Z-Score: ${a.signals.z_score.toFixed(2)}
+                    </div>
+                    <div style="padding:6px; background:#0c1320; border-radius:4px; border-left:3px solid ${a.signals.volatility_triggered ? '#4caf50' : '#666'}">
+                      ${a.signals.volatility_triggered ? '✓' : '✗'} Volatility: ${a.signals.volatility_ratio.toFixed(2)}x
+                    </div>
+                    <div style="padding:6px; background:#0c1320; border-radius:4px; border-left:3px solid ${a.signals.velocity_triggered ? '#4caf50' : '#666'}">
+                      ${a.signals.velocity_triggered ? '✓' : '✗'} Velocity: ${a.signals.velocity.toFixed(2)}%
+                    </div>
+                  </div>
+                </div>
+              `;
+            }
+            
+            explRow.innerHTML = `<td colspan="6" class="explanation-cell">${explanation}${signalHTML}</td>`;
+            atb.appendChild(explRow);
+            
+            // Toggle on click
+            tr.onclick = () => {
+              explRow.classList.toggle('show');
+              const btn = tr.querySelector('.expand-btn');
+              btn.textContent = explRow.classList.contains('show') ? '▼' : '▶';
+            };
+          }
+        });
+
+        // Update metrics
+        $('#uptime').textContent = stats.uptime || '0m 0s';
+        $('#latency').textContent = stats.last_latency_ms || 0;
+        $('#polls').textContent = stats.poll_count || 0;
+        const errorSpan = $('#errors');
+        errorSpan.textContent = stats.error_count || 0;
+        errorSpan.style.color = (stats.error_count > 0) ? '#ff6b6b' : '#4caf50';
+
+        $('#lastUpdate').textContent = 'Last update: ' + new Date().toLocaleTimeString();
+        $('#summary').textContent = `${series.length} points • ${anoms.length} anomalies`;
+        statusEl.textContent = 'OK';
+      } catch(err){
+        console.error(err);
+        statusEl.textContent = 'Error';
+        alert('Fetch failed: ' + err.message + `\nCheck API base: ${base}`);
+      }
+    }
+
+  // auto-poll every 1 min
+  setInterval(loadAll, 60000);
+  loadAll();
+  </script>
+</body>
+</html>
